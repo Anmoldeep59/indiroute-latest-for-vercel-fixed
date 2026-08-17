@@ -1,0 +1,128 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function currentRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isStaff() {
+      return signedIn() && currentRole() in [
+        "super_admin", "ops_manager", "warehouse_staff",
+        "packing_staff", "support", "finance"
+      ];
+    }
+
+    function isSuperAdmin() {
+      return signedIn() && currentRole() == "super_admin";
+    }
+
+    match /users/{userId} {
+      allow create: if signedIn()
+                    && request.auth.uid == userId
+                    && request.resource.data.role == "customer";
+      allow read: if signedIn() && (request.auth.uid == userId || isStaff());
+      allow update: if (signedIn()
+                    && request.auth.uid == userId
+                    && request.resource.data.role == resource.data.role)
+                    || isSuperAdmin();
+      allow delete: if false;
+    }
+
+    match /packages/{packageId} {
+      allow read: if signedIn()
+                  && (resource.data.userId == request.auth.uid || isStaff());
+      allow create: if isStaff();
+      allow update: if isStaff()
+                    || (signedIn()
+                        && resource.data.userId == request.auth.uid
+                        && request.resource.data.userId == resource.data.userId
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                          "consolidationRequestId", "consolidationStatus", "updatedAt"
+                        ])
+                        && (
+                          (!resource.data.keys().hasAny(["consolidationRequestId", "consolidationStatus"])
+                           && request.resource.data.consolidationRequestId is string
+                           && request.resource.data.consolidationStatus == "requested"
+                           && existsAfter(/databases/$(database)/documents/consolidations/$(request.resource.data.consolidationRequestId))
+                           && getAfter(/databases/$(database)/documents/consolidations/$(request.resource.data.consolidationRequestId)).data.userId == request.auth.uid
+                           && getAfter(/databases/$(database)/documents/consolidations/$(request.resource.data.consolidationRequestId)).data.status == "requested"
+                           && packageId in getAfter(/databases/$(database)/documents/consolidations/$(request.resource.data.consolidationRequestId)).data.packageIds)
+                          ||
+                          (resource.data.consolidationRequestId is string
+                           && !request.resource.data.keys().hasAny(["consolidationRequestId", "consolidationStatus"])
+                           && !existsAfter(/databases/$(database)/documents/consolidations/$(resource.data.consolidationRequestId)))
+                        ));
+      allow delete: if isSuperAdmin();
+    }
+
+    match /consolidations/{requestId} {
+      allow create: if signedIn()
+                    && request.auth.token.email_verified == true
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.status == "requested"
+                    && request.resource.data.packageIds is list
+                    && request.resource.data.packageIds.size() >= 2
+                    && request.resource.data.packageIds.size() <= 20
+                    && request.resource.data.keys().hasOnly([
+                      "userId", "customerId", "packageIds", "destinationCountry",
+                      "notes", "status", "createdAt", "updatedAt"
+                    ]);
+      allow read: if signedIn()
+                  && (resource.data.userId == request.auth.uid || isStaff());
+      allow update: if isStaff();
+      allow delete: if signedIn()
+                    && resource.data.userId == request.auth.uid
+                    && resource.data.status == "requested";
+    }
+
+    match /assistedPurchases/{requestId} {
+      allow create: if signedIn()
+                    && request.auth.token.email_verified == true
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.status == "requested"
+                    && request.resource.data.quantity is int
+                    && request.resource.data.quantity >= 1
+                    && request.resource.data.quantity <= 10
+                    && request.resource.data.keys().hasOnly([
+                      "userId", "customerId", "productUrl", "productName",
+                      "quantity", "color", "size", "instructions", "status",
+                      "createdAt", "updatedAt"
+                    ]);
+      allow read: if signedIn()
+                  && (resource.data.userId == request.auth.uid || isStaff());
+      allow update: if isStaff();
+      allow delete: if false;
+    }
+
+    match /shippingQuotes/{quoteId} {
+      allow read: if signedIn()
+                  && (resource.data.userId == request.auth.uid || isStaff());
+      allow create: if isStaff();
+      allow update: if isStaff()
+                    || (signedIn()
+                        && resource.data.userId == request.auth.uid
+                        && resource.data.status == "pending"
+                        && request.resource.data.status == "accepted"
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                          "status", "customerAcceptedAt", "updatedAt"
+                        ]));
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow create: if isStaff()
+                    && request.resource.data.actorId == request.auth.uid;
+      allow read: if isSuperAdmin();
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
