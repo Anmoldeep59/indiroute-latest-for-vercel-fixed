@@ -2,11 +2,12 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
-import { reload, sendEmailVerification } from "firebase/auth";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
-import { ArrowUpRight, Box, Check, Combine, Copy, FileText, Headphones, LockKeyhole, Mail, MapPin, Package, Phone, Plane, ShoppingBag } from "lucide-react";
-import { auth, customerIdFromUid, db } from "../../lib/firebase";
+import { ArrowUpRight, Box, Check, Combine, Copy, FileText, Headphones, LockKeyhole, MapPin, Package, Phone, Plane, ShoppingBag } from "lucide-react";
+import { customerIdFromUid, db } from "../../lib/firebase";
 import { friendlyFirebaseError } from "../../lib/firebase-errors";
+import { isCustomerEmailVerified } from "../../lib/email-verified";
+import { sendNotification } from "../../lib/notify-client";
 import { useDashboard } from "./_components/DashboardProvider";
 
 const warehouse = ["IndiRoute — [YOUR LOCKER ID]", "Shiv Chowk, Ratia", "Haryana 125051, India", "+91 93509 51947"];
@@ -30,19 +31,9 @@ export default function DashboardPage() {
       const next = { ...profile, fullName: profile.fullName || user.displayName || "IndiRoute customer", email: user.email ?? "", mobile: mobile.trim(), country, customerId, role: "customer" };
       await setDoc(doc(db, "users", user.uid), { ...next, updatedAt: serverTimestamp() }, { merge: true });
       setProfile(next);
+      await sendNotification("locker", { name: next.fullName, customerId });
       setMessage("Mobile number saved. Your personal India delivery address is now unlocked.");
     } catch (err) { setError(friendlyFirebaseError(err)); }
-  }
-
-  async function resendVerification() {
-    try { await sendEmailVerification(user); setMessage("Verification email sent. Please check your inbox and spam folder."); }
-    catch (err) { setError(friendlyFirebaseError(err)); }
-  }
-
-  async function checkVerification() {
-    await reload(user);
-    setMessage(auth.currentUser?.emailVerified ? "Email verified. Welcome to your dashboard." : "Your email is not verified yet.");
-    if (auth.currentUser?.emailVerified) window.location.reload();
   }
 
   async function copyAddress() {
@@ -52,7 +43,7 @@ export default function DashboardPage() {
     window.setTimeout(() => setCopied(false), 1800);
   }
 
-  const isVerified = user.emailVerified;
+  const isVerified = isCustomerEmailVerified(user, profile);
   const hasMobile = Boolean(profile.mobile);
   const unlocked = isVerified && hasMobile;
   const storedCount = packages.filter((item) => storedStatuses.has(item.status || "received")).length;
@@ -63,7 +54,7 @@ export default function DashboardPage() {
     <div className="dash-content" id="overview">
       {(message || visibleError) && <div className={`dashboard-notice ${visibleError ? "error" : "success"}`} role={visibleError ? "alert" : "status"}>{visibleError || message}<button aria-label="Dismiss notification" onClick={() => { setMessage(""); setError(""); }}>×</button></div>}
 
-      {!isVerified && <section className="verification-gate"><div className="gate-icon"><Mail aria-hidden="true" /></div><div><span>STEP 1 OF 2</span><h2>Verify your email</h2><p>We sent a verification link to <strong>{user.email}</strong>. Your personal India address appears after verification.</p><div><button className="button primary" onClick={checkVerification}>I’ve verified my email</button><button className="text-action" onClick={resendVerification}>Resend email</button></div></div></section>}
+      {!isVerified && <section className="verification-gate"><div className="gate-icon"><LockKeyhole aria-hidden="true" /></div><div><span>EMAIL CODE NEEDED</span><h2>Verify with a login code</h2><p>Log out and sign in with email and password so we can send a one-time code to <strong>{user.email}</strong>.</p></div></section>}
 
       {isVerified && !hasMobile && <section className="verification-gate mobile-gate"><div className="gate-icon"><Phone aria-hidden="true" /></div><div><span>FINAL SECURITY STEP</span><h2>Add your mobile number</h2><p>Save your mobile number to reveal the India delivery address you will use when shopping online.</p><form onSubmit={saveMobile}><label className="sr-only" htmlFor="dashboard-mobile">Mobile number</label><input id="dashboard-mobile" required type="tel" inputMode="tel" autoComplete="tel" value={mobile} onChange={(event) => setMobile(event.target.value)} placeholder="Mobile with country code" /><label className="sr-only" htmlFor="dashboard-country">Country</label><select id="dashboard-country" value={country} onChange={(event) => setCountry(event.target.value)}><option>Australia</option><option>New Zealand</option><option>United Kingdom</option><option>Canada</option><option>United States</option><option>India</option><option>Other</option></select><button className="button primary">Show my India address →</button></form></div></section>}
 

@@ -5,6 +5,7 @@ import { collection, deleteField, doc, runTransaction, serverTimestamp } from "f
 import { Calculator, CheckCircle2, Combine, Package, Ruler, Save } from "lucide-react";
 import { db } from "../../../lib/firebase";
 import { friendlyFirebaseError } from "../../../lib/firebase-errors";
+import { sendNotification } from "../../../lib/notify-client";
 import { calculateShippingEstimate, formatInr, normalizeDestination, PRICING_RULES, shippingServices, type ShippingSpeed } from "../../../lib/shipping-estimate";
 import { formatDate, formatStatus } from "../../dashboard/packages/page";
 import { AdminConsolidation, useAdmin } from "../_components/AdminProvider";
@@ -69,10 +70,23 @@ export default function AdminConsolidationsPage() {
         if (quoteSnapshot.exists() && quoteSnapshot.data().status === "paid") throw new Error("This quote is already paid and cannot be recalculated.");
         transaction.update(doc(db, "consolidations", item.id), { packedWeightKg: draft.weight, packedDimensions: { length: draft.length, width: draft.width, height: draft.height }, volumetricDivisor: PRICING_RULES.volumetricDivisor, volumetricWeightKg: price.volumetricWeightKg, chargeableWeightKg: price.chargeableWeightKg, serviceCode: draft.service, serviceName: price.service.name, carrierNet: price.carrierNet, markupRate: price.markupRate, markupAmount: price.markupAmount, handlingFee: price.handlingFee, gstRate: price.gstRate, gstAmount: price.gstAmount, shippingCost: price.shippingCost, total: price.total, currency: "INR", quoteId: quoteRef.id, status: "awaiting_payment", measuredAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: user.uid });
         (item.packageIds || []).forEach((packageId) => transaction.update(doc(db, "packages", packageId), { consolidationRequestId: item.id, consolidationStatus: "awaiting_payment", updatedAt: serverTimestamp() }));
-        transaction.set(quoteRef, { userId: item.userId, customerId: item.customerId || "", referenceType: "consolidation", referenceId: item.id, referenceLabel: `${item.packageIds?.length || 0} parcels packed together · ${destination}`, carrier: "IndiRoute", serviceCode: draft.service, serviceName: `${price.service.name} · ${price.service.tier}`, currency: "INR", carrierNet: price.carrierNet, markupRate: price.markupRate, markupAmount: price.markupAmount, shippingCost: price.shippingCost, handlingFee: price.handlingFee, gstRate: price.gstRate, gstAmount: price.gstAmount, total: price.total, actualWeightKg: draft.weight, volumetricWeightKg: price.volumetricWeightKg, chargeableWeightKg: price.chargeableWeightKg, packedDimensions: { length: draft.length, width: draft.width, height: draft.height }, volumetricDivisor: PRICING_RULES.volumetricDivisor, etaMinDays: price.service.etaMin, etaMaxDays: price.service.etaMax, validUntil: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10), notes: `Automatic INR price using ${price.chargeableWeightKg} kg chargeable weight. Includes 13% markup, ₹199 handling and 18% GST. Destination customs duty is not included.`, status: "pending", updatedAt: serverTimestamp(), updatedBy: user.uid, ...(quoteSnapshot.exists() ? {} : { createdAt: serverTimestamp(), createdBy: user.uid }) }, { merge: true });
+        transaction.set(quoteRef, { userId: item.userId, customerId: item.customerId || "", referenceType: "consolidation", referenceId: item.id, referenceLabel: `${item.packageIds?.length || 0} parcels packed together · ${destination}`, destinationCountry: destination, carrier: "IndiRoute", serviceCode: draft.service, serviceName: `${price.service.name} · ${price.service.tier}`, currency: "INR", carrierNet: price.carrierNet, markupRate: price.markupRate, markupAmount: price.markupAmount, shippingCost: price.shippingCost, handlingFee: price.handlingFee, gstRate: price.gstRate, gstAmount: price.gstAmount, total: price.total, actualWeightKg: draft.weight, volumetricWeightKg: price.volumetricWeightKg, chargeableWeightKg: price.chargeableWeightKg, packedDimensions: { length: draft.length, width: draft.width, height: draft.height }, volumetricDivisor: PRICING_RULES.volumetricDivisor, etaMinDays: price.service.etaMin, etaMaxDays: price.service.etaMax, validUntil: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10), notes: `Automatic INR price using ${price.chargeableWeightKg} kg chargeable weight. Includes 13% markup, ₹199 handling and 18% GST. Destination customs duty is not included.`, status: "pending", updatedAt: serverTimestamp(), updatedBy: user.uid, ...(quoteSnapshot.exists() ? {} : { createdAt: serverTimestamp(), createdBy: user.uid }) }, { merge: true });
         transaction.set(doc(collection(db, "auditLogs")), { actorId: user.uid, action: "consolidation.measured_and_quoted", entityType: "consolidation", entityId: item.id, customerUserId: item.userId, chargeableWeightKg: price.chargeableWeightKg, total: price.total, currency: "INR", createdAt: serverTimestamp() });
       });
       setMessage(`Automatic quote published: ${formatInr(price.total)} using ${price.chargeableWeightKg} kg chargeable weight.`);
+      const quotedCustomer = customers.find((person) => person.id === item.userId);
+      if (quotedCustomer?.email) {
+        await sendNotification("quote_ready", {
+          name: quotedCustomer.fullName,
+          customerId: quotedCustomer.customerId || item.customerId,
+          referenceLabel: `${item.packageIds?.length || 0} parcels packed together`,
+          totalLabel: formatInr(price.total),
+          serviceName: `${price.service.name} · ${price.service.tier}`,
+          chargeableWeightKg: price.chargeableWeightKg,
+          quoteId: quoteRef.id,
+          payUrl: `${process.env.NEXT_PUBLIC_APP_URL || "https://indiroute.co"}/dashboard/quotes/${quoteRef.id}`,
+        }, quotedCustomer.email);
+      }
     } catch (err) { setError(friendlyFirebaseError(err)); }
     finally { setSavingMeasurements(""); }
   }

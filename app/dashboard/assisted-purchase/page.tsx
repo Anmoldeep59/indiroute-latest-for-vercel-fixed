@@ -5,6 +5,8 @@ import { addDoc, collection, onSnapshot, query, serverTimestamp, where } from "f
 import { ExternalLink, Link2, PackageCheck, ShieldCheck, ShoppingBag } from "lucide-react";
 import { db } from "../../../lib/firebase";
 import { friendlyFirebaseError } from "../../../lib/firebase-errors";
+import { sendNotification } from "../../../lib/notify-client";
+import { startCheckout } from "../../../lib/start-checkout";
 import { useDashboard } from "../_components/DashboardProvider";
 import { formatDate, StatusBadge } from "../packages/page";
 
@@ -33,6 +35,7 @@ export default function AssistedPurchasePage() {
   const [size, setSize] = useState("");
   const [instructions, setInstructions] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [paying, setPaying] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -48,7 +51,7 @@ export default function AssistedPurchasePage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(""); setMessage("");
-    if (!user.emailVerified) return setError("Verify your email before asking us to buy a product for you.");
+    if (!user.emailVerified && !profile.emailOtpVerified) return setError("Verify your email with the login code before asking us to buy a product for you.");
     if (!profile.mobile) return setError("Add your mobile number on the Overview page before sending a request.");
     try {
       const url = new URL(productUrl);
@@ -69,10 +72,28 @@ export default function AssistedPurchasePage() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      const savedName = productName.trim();
+      const savedQuantity = quantity;
       setProductUrl(""); setProductName(""); setQuantity(1); setColor(""); setSize(""); setInstructions("");
+      await sendNotification("assisted_requested", {
+        name: profile.fullName,
+        customerId: profile.customerId,
+        productName: savedName,
+        quantity: savedQuantity,
+      });
       setMessage("Request sent. Our team will verify the product and add the final INR estimate here.");
     } catch (err) { setError(friendlyFirebaseError(err)); }
     finally { setSubmitting(false); }
+  }
+
+  async function payEstimate(item: PurchaseRequest) {
+    setError(""); setMessage(""); setPaying(item.id);
+    try {
+      await startCheckout("assisted_purchase", item.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : friendlyFirebaseError(err));
+      setPaying("");
+    }
   }
 
   return <div className="dash-content dashboard-page">
@@ -93,6 +114,9 @@ export default function AssistedPurchasePage() {
       </form>
       <aside className="purchase-guide"><div><PackageCheck aria-hidden="true" /><span>HOW IT WORKS</span><h2>Clear price before purchase</h2><ol><li><b>1</b><p><strong>Share the link</strong><small>Add colour, size and quantity.</small></p></li><li><b>2</b><p><strong>We verify it</strong><small>Our India team checks the listing and seller.</small></p></li><li><b>3</b><p><strong>Review the estimate</strong><small>See product, local delivery and service fees.</small></p></li><li><b>4</b><p><strong>Approve before payment</strong><small>Nothing is purchased without confirmation.</small></p></li></ol></div></aside>
     </section>
-    <section className="purchase-history"><div className="panel-title"><div><span>REQUEST HISTORY</span><h2>Your products</h2></div></div>{loading ? <div className="selection-loading"><span className="loader" /> Loading requests…</div> : requests.length ? <div className="purchase-request-list">{requests.map((item) => <article key={item.id}><span className="purchase-request-icon"><ShoppingBag aria-hidden="true" /></span><div className="purchase-request-main"><strong>{item.productName || "Product request"}</strong><small>{item.quantity || 1} item{item.quantity === 1 ? "" : "s"} · Requested {formatDate(item.createdAt)}</small>{item.adminNote && <p>{item.adminNote}</p>}</div><div className="purchase-price"><small>Estimate</small><strong>{typeof item.totalInr === "number" ? `₹${item.totalInr.toLocaleString("en-IN")}` : "Pending"}</strong></div><StatusBadge status={item.status} /><a href={item.productUrl} target="_blank" rel="noreferrer" aria-label={`Open ${item.productName || "product"} link`}><ExternalLink aria-hidden="true" /></a></article>)}</div> : <div className="purchase-empty"><Link2 aria-hidden="true" /><strong>No product requests yet</strong><p>Paste your first Indian store link above and we’ll check it for you.</p></div>}</section>
+    <section className="purchase-history"><div className="panel-title"><div><span>REQUEST HISTORY</span><h2>Your products</h2></div></div>{loading ? <div className="selection-loading"><span className="loader" /> Loading requests…</div> : requests.length ? <div className="purchase-request-list">{requests.map((item) => {
+      const canPay = typeof item.totalInr === "number" && item.totalInr > 0 && ["estimated", "approved", "payment_pending"].includes(item.status || "");
+      return <article key={item.id}><span className="purchase-request-icon"><ShoppingBag aria-hidden="true" /></span><div className="purchase-request-main"><strong>{item.productName || "Product request"}</strong><small>{item.quantity || 1} item{item.quantity === 1 ? "" : "s"} · Requested {formatDate(item.createdAt)}</small>{item.adminNote && <p>{item.adminNote}</p>}{canPay && <button className="request-pay" type="button" disabled={paying === item.id} onClick={() => payEstimate(item)}>{paying === item.id ? "Opening Stripe…" : "Pay with Stripe"}</button>}</div><div className="purchase-price"><small>Estimate</small><strong>{typeof item.totalInr === "number" ? `₹${item.totalInr.toLocaleString("en-IN")}` : "Pending"}</strong></div><StatusBadge status={item.status} /><a href={item.productUrl} target="_blank" rel="noreferrer" aria-label={`Open ${item.productName || "product"} link`}><ExternalLink aria-hidden="true" /></a></article>;
+    })}</div> : <div className="purchase-empty"><Link2 aria-hidden="true" /><strong>No product requests yet</strong><p>Paste your first Indian store link above and we’ll check it for you.</p></div>}</section>
   </div>;
 }

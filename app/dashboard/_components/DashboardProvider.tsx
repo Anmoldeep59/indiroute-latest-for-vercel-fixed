@@ -17,6 +17,7 @@ export type CustomerProfile = {
   country?: string;
   customerId?: string;
   role?: string;
+  emailOtpVerified?: boolean;
 };
 
 export type PackageRecord = {
@@ -67,13 +68,13 @@ const navItems = [
   { href: "/dashboard", label: "Home", icon: Home, exact: true },
   { href: "/dashboard/packages", label: "My parcels", icon: Package },
   { href: "/dashboard/assisted-purchase", label: "Buy for me", icon: ShoppingBag },
-  { href: "/dashboard/consolidations", label: "Combine & pay", icon: Combine },
+  { href: "/dashboard/consolidations", label: "Ship parcels", icon: Combine },
   { href: "/dashboard/quotes", label: "Price calculator", icon: FileText },
   { href: "/dashboard#address", label: "My India address", icon: MapPin, exact: true },
   { href: "/dashboard#support", label: "Support", icon: CircleHelp, exact: true },
 ];
 
-const mobileNavItems = navItems.filter((item) => ["Home", "My parcels", "Buy for me", "Combine & pay", "Price calculator"].includes(item.label));
+const mobileNavItems = navItems.filter((item) => ["Home", "My parcels", "Buy for me", "Ship parcels", "Price calculator"].includes(item.label));
 
 export default function DashboardProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -164,7 +165,7 @@ export default function DashboardProvider({ children }: { children: ReactNode })
           {mobileNavItems.map(({ href, label, icon: Icon, exact }) => {
             const basePath = href.split("#")[0];
             const active = exact ? pathname === basePath : pathname.startsWith(basePath);
-            const mobileLabel = label === "Combine & pay" ? "Ship" : label === "Price calculator" ? "Price" : label.replace("My ", "");
+            const mobileLabel = label === "Ship parcels" ? "Ship" : label === "Price calculator" ? "Price" : label.replace("My ", "");
             return <Link className={active ? "active" : ""} href={href} key={label}><Icon aria-hidden="true" /><span>{mobileLabel}</span>{label === "My parcels" && packages.length > 0 && <i>{packages.length}</i>}</Link>;
           })}
         </nav>

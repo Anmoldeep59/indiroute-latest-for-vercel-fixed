@@ -6,6 +6,7 @@ import { collection, doc, serverTimestamp, Timestamp, writeBatch } from "firebas
 import { CheckCircle2, Image as ImageIcon, LoaderCircle, PackageCheck, Trash2, UploadCloud } from "lucide-react";
 import { db } from "../../../lib/firebase";
 import { friendlyFirebaseError } from "../../../lib/firebase-errors";
+import { sendNotification } from "../../../lib/notify-client";
 import { AdminPackage, useAdmin } from "./AdminProvider";
 
 const statuses = ["received", "inspection", "stored", "action_required", "packing", "awaiting_payment", "ready_to_ship", "shipped", "in_transit", "customs", "out_for_delivery", "delivered", "returned", "exception"];
@@ -113,6 +114,25 @@ export default function PackageForm({ existing }: { existing?: AdminPackage }) {
       batch.set(packageRef, payload, { merge: Boolean(existing) });
       batch.set(auditRef, { actorId: user.uid, action: existing ? "package.updated" : "package.created", entityType: "package", entityId: packageRef.id, customerUserId: form.userId, createdAt: serverTimestamp() });
       await batch.commit();
+      if (customer?.email) {
+        if (!existing) {
+          await sendNotification("package_received", {
+            name: customer.fullName,
+            customerId: customer.customerId,
+            storeName: form.storeName.trim(),
+            packageCode: form.packageCode.trim(),
+            weightKg: Number(form.weightKg) || undefined,
+          }, customer.email);
+        } else if (existing.status !== form.status) {
+          await sendNotification("package_status", {
+            name: customer.fullName,
+            customerId: customer.customerId,
+            packageCode: form.packageCode.trim(),
+            status: form.status,
+            statusLabel: formatLabel(form.status),
+          }, customer.email);
+        }
+      }
       router.push(`/admin/packages/${packageRef.id}`);
     } catch (err) {
       setError(friendlyFirebaseError(err));

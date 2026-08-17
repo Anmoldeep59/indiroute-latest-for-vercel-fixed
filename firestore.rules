@@ -62,11 +62,10 @@ service cloud.firestore {
 
     match /consolidations/{requestId} {
       allow create: if signedIn()
-                    && request.auth.token.email_verified == true
                     && request.resource.data.userId == request.auth.uid
                     && request.resource.data.status == "requested"
                     && request.resource.data.packageIds is list
-                    && request.resource.data.packageIds.size() >= 2
+                    && request.resource.data.packageIds.size() >= 1
                     && request.resource.data.packageIds.size() <= 20
                     && request.resource.data.keys().hasOnly([
                       "userId", "customerId", "packageIds", "destinationCountry",
@@ -82,7 +81,6 @@ service cloud.firestore {
 
     match /assistedPurchases/{requestId} {
       allow create: if signedIn()
-                    && request.auth.token.email_verified == true
                     && request.resource.data.userId == request.auth.uid
                     && request.resource.data.status == "requested"
                     && request.resource.data.quantity is int
@@ -95,7 +93,14 @@ service cloud.firestore {
                     ]);
       allow read: if signedIn()
                   && (resource.data.userId == request.auth.uid || isStaff());
-      allow update: if isStaff();
+      allow update: if isStaff()
+                    || (signedIn()
+                        && resource.data.userId == request.auth.uid
+                        && resource.data.status in ["estimated", "approved", "payment_pending"]
+                        && request.resource.data.status == "paid"
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                          "status", "paidAt", "updatedAt", "stripeSessionId", "stripePaymentIntentId"
+                        ]));
       allow delete: if false;
     }
 
@@ -110,6 +115,13 @@ service cloud.firestore {
                         && request.resource.data.status == "accepted"
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                           "status", "customerAcceptedAt", "updatedAt"
+                        ]))
+                    || (signedIn()
+                        && resource.data.userId == request.auth.uid
+                        && resource.data.status in ["pending", "accepted", "payment_pending"]
+                        && request.resource.data.status == "paid"
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                          "status", "paidAt", "updatedAt", "stripeSessionId", "stripePaymentIntentId"
                         ]));
       allow delete: if false;
     }

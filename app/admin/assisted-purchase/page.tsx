@@ -5,13 +5,14 @@ import { collection, doc, serverTimestamp, writeBatch } from "firebase/firestore
 import { CheckCircle2, ExternalLink, IndianRupee, Save, ShoppingBag } from "lucide-react";
 import { db } from "../../../lib/firebase";
 import { friendlyFirebaseError } from "../../../lib/firebase-errors";
+import { sendNotification } from "../../../lib/notify-client";
 import { formatDate, formatStatus } from "../../dashboard/packages/page";
 import { AdminAssistedPurchase, useAdmin } from "../_components/AdminProvider";
 
 const statuses = ["requested", "checking", "estimated", "approved", "purchased", "received_at_warehouse", "cancelled"];
 
 function CostEditor({ item, onSaved }: { item: AdminAssistedPurchase; onSaved: (message: string) => void }) {
-  const { user } = useAdmin();
+  const { user, customers } = useAdmin();
   const [productCost, setProductCost] = useState(item.productCostInr || 0);
   const [shipping, setShipping] = useState(item.domesticShippingInr || 0);
   const [serviceFee, setServiceFee] = useState(item.serviceFeeInr || 0);
@@ -28,6 +29,18 @@ function CostEditor({ item, onSaved }: { item: AdminAssistedPurchase; onSaved: (
       batch.update(doc(db, "assistedPurchases", item.id), { productCostInr: productCost, domesticShippingInr: shipping, serviceFeeInr: serviceFee, totalInr: total, status, adminNote: note.trim(), updatedAt: serverTimestamp(), updatedBy: user.uid });
       batch.set(doc(collection(db, "auditLogs")), { actorId: user.uid, action: "assisted_purchase.updated", entityType: "assistedPurchase", entityId: item.id, customerUserId: item.userId, toStatus: status, totalInr: total, createdAt: serverTimestamp() });
       await batch.commit();
+      const customer = customers.find((person) => person.id === item.userId);
+      if (customer?.email) {
+        await sendNotification("assisted_estimate", {
+          name: customer.fullName,
+          customerId: customer.customerId || item.customerId,
+          productName: item.productName,
+          totalLabel: `₹${total.toLocaleString("en-IN")}`,
+          status,
+          statusLabel: formatStatus(status),
+          adminNote: note.trim(),
+        }, customer.email);
+      }
       onSaved(`${item.productName || "Purchase request"} saved with a ₹${total.toLocaleString("en-IN")} estimate.`);
     } catch (err) { setError(friendlyFirebaseError(err)); }
     finally { setSaving(false); }

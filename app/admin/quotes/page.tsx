@@ -5,6 +5,7 @@ import { collection, doc, serverTimestamp, writeBatch } from "firebase/firestore
 import { CheckCircle2, FilePlus2, FileText, Save, Send } from "lucide-react";
 import { db } from "../../../lib/firebase";
 import { friendlyFirebaseError } from "../../../lib/firebase-errors";
+import { sendNotification } from "../../../lib/notify-client";
 import { calculateShippingEstimate, formatInr, shippingDestinations, shippingServices, type ShippingDestination, type ShippingSpeed } from "../../../lib/shipping-estimate";
 import { formatDate, formatStatus, StatusBadge } from "../../dashboard/packages/page";
 import { AdminShippingQuote, useAdmin } from "../_components/AdminProvider";
@@ -48,6 +49,18 @@ export default function AdminQuotesPage() {
       batch.set(quoteRef, { userId: customer.id, customerId: customer.customerId || "", referenceType, referenceId, referenceLabel: reference.label, destinationCountry: destination, carrier: "IndiRoute", serviceCode: service, serviceName: `${automaticPrice.service.name} · ${automaticPrice.service.tier}`, currency: "INR", carrierNet: automaticPrice.carrierNet, markupRate: automaticPrice.markupRate, markupAmount: automaticPrice.markupAmount, shippingCost: automaticPrice.shippingCost, handlingFee: automaticPrice.handlingFee, gstRate: automaticPrice.gstRate, gstAmount: automaticPrice.gstAmount, total: automaticPrice.total, actualWeightKg: weight, volumetricWeightKg: automaticPrice.volumetricWeightKg, chargeableWeightKg: automaticPrice.chargeableWeightKg, packedDimensions: { length, width, height }, etaMinDays: automaticPrice.service.etaMin, etaMaxDays: automaticPrice.service.etaMax, validUntil, notes: notes.trim() || `Automatic INR price includes 13% markup, ₹199 handling and 18% GST. Destination customs duty is not included.`, status: "pending", createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: user.uid });
       batch.set(doc(collection(db, "auditLogs")), { actorId: user.uid, action: "shipping_quote.created", entityType: "shippingQuote", entityId: quoteRef.id, customerUserId: customer.id, total: automaticPrice.total, currency: "INR", createdAt: serverTimestamp() });
       await batch.commit();
+      if (customer.email) {
+        await sendNotification("quote_ready", {
+          name: customer.fullName,
+          customerId: customer.customerId,
+          referenceLabel: reference.label,
+          totalLabel: formatInr(automaticPrice.total),
+          serviceName: `${automaticPrice.service.name} · ${automaticPrice.service.tier}`,
+          chargeableWeightKg: automaticPrice.chargeableWeightKg,
+          quoteId: quoteRef.id,
+          payUrl: `${process.env.NEXT_PUBLIC_APP_URL || "https://indiroute.co"}/dashboard/quotes/${quoteRef.id}`,
+        }, customer.email);
+      }
       setReferenceId(""); setNotes(""); setMessage(`Automatic ${formatInr(automaticPrice.total)} quote created for ${customer.fullName || customer.email || customer.customerId}.`);
     } catch (err) { setError(friendlyFirebaseError(err)); }
     finally { setSubmitting(false); }
