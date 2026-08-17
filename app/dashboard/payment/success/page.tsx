@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { CheckCircle2, ShieldCheck } from "lucide-react";
-import { auth, db } from "../../../lib/firebase";
-import { sendNotification } from "../../../lib/notify-client";
-import { formatInr } from "../../../lib/shipping-estimate";
-import { useDashboard } from "../_components/DashboardProvider";
+import { auth, db } from "../../../../lib/firebase";
+import { sendNotification } from "../../../../lib/notify-client";
+import { formatInr } from "../../../../lib/shipping-estimate";
+import { useDashboard } from "../../_components/DashboardProvider";
 
 function PaymentSuccessContent() {
   const { profile } = useDashboard();

@@ -1,4 +1,4 @@
-import { getStripe } from "../../../lib/stripe-server";
+import { getStripe } from "../../../../lib/stripe-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";

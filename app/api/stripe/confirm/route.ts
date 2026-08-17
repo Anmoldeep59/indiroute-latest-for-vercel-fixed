@@ -1,5 +1,5 @@
-import { lookupFirebaseUser } from "../../../lib/firebase-server";
-import { getStripe } from "../../../lib/stripe-server";
+import { lookupFirebaseUser } from "../../../../lib/firebase-server";
+import { getStripe } from "../../../../lib/stripe-server";
 
 export const dynamic = "force-dynamic";
 
